@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { Doodle } from "@/components/illustrations";
-import { submissionSchema, submitMemory } from "@/lib/api";
+import { submitMemory, validateSubmission } from "@/lib/api";
 import { compressImage, LIMITS } from "@/lib/image-compress";
+import { MAX_FILES } from "@/lib/media";
 import { TYPE_LABEL, type MemoryType } from "@/lib/types";
 
 const TYPES: MemoryType[] = ["story", "message", "photo", "media"];
@@ -16,57 +17,53 @@ export function SubmitModal({ onClose }: { onClose: () => void }) {
   const [rel, setRel] = useState("");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [website, setWebsite] = useState(""); // honeypot
   const [done, setDone] = useState(false);
 
-  useEffect(() => {
-    if (!file || !file.type.startsWith("image/")) {
-      setPreviewUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+  const previews = useMemo(() => files.map((f) => (f.type.startsWith("image/") ? URL.createObjectURL(f) : null)), [files]);
+  useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews]);
 
   const wantsFile = type === "photo" || type === "media";
+  const needsText = type === "story" || type === "message";
   const accept = type === "photo" ? "image/*" : type === "media" ? "video/*,audio/*" : "image/*";
 
   async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!f) return;
-    const isImage = f.type.startsWith("image/");
-    const max = isImage ? LIMITS.imageBytes : LIMITS.mediaBytes;
-    if (f.size > max) {
-      setError(`הקובץ גדול מדי (עד ${Math.round(max / 1024 / 1024)}MB)`);
-      return;
+    if (!picked.length) return;
+    let problem: string | null = null;
+    const added: File[] = [];
+    for (const f of picked) {
+      const isImage = f.type.startsWith("image/");
+      const ok = type === "photo" ? isImage : type === "media" ? !isImage : true;
+      if (!ok) { problem = type === "photo" ? "כאן אפשר להוסיף תמונות בלבד" : "כאן אפשר להוסיף שמע או וידאו בלבד"; continue; }
+      const max = isImage ? LIMITS.imageBytes : LIMITS.mediaBytes;
+      if (f.size > max) { problem = `הקובץ ${f.name} גדול מדי (עד ${Math.round(max / 1024 / 1024)}MB)`; continue; }
+      added.push(isImage ? await compressImage(f) : f);
     }
-    setError(null);
-    setFile(isImage ? await compressImage(f) : f);
+    const room = MAX_FILES - files.length;
+    if (added.length > room) problem = `אפשר להוסיף עד ${MAX_FILES} קבצים`;
+    setFiles((cur) => [...cur, ...added].slice(0, MAX_FILES));
+    setError(problem);
   }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    const parsed = submissionSchema.safeParse({ name, relationship: rel, isAnonymous: anon, type, title, body });
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "משהו חסר בטופס");
-      return;
-    }
-    if (wantsFile && !file) {
-      setError(type === "photo" ? "הוסיפו תמונה, או החליפו לסוג 'סיפור'" : "הוסיפו קובץ שמע או וידאו");
+    const v = validateSubmission({ name, relationship: rel, isAnonymous: anon, type, title, body, files });
+    if (!v.ok) {
+      setError(v.error);
       return;
     }
     setBusy(true);
     try {
-      await submitMemory({ ...parsed.data, file });
+      await submitMemory({ ...v.data, files, website });
       setDone(true);
-    } catch {
-      setError("משהו השתבש בשליחה. נסו שוב בעוד רגע.");
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : "משהו השתבש בשליחה. נסו שוב בעוד רגע.");
     } finally {
       setBusy(false);
     }
@@ -111,7 +108,7 @@ export function SubmitModal({ onClose }: { onClose: () => void }) {
                 aria-pressed={type === t}
                 onClick={() => {
                   setType(t);
-                  setFile(null);
+                  setFiles((cur) => cur.filter((f) => (t === "photo" ? f.type.startsWith("image/") : t === "media" ? !f.type.startsWith("image/") : true)));
                 }}
               >
                 {TYPE_LABEL[t]}
@@ -134,7 +131,7 @@ export function SubmitModal({ onClose }: { onClose: () => void }) {
 
         <label className="field">
           <span>
-            איך הכרתם אותו? <small>(למשל: חבר מהצבא, שכן, בן משפחה)</small>
+            איך הכרתם אותו? <small>(לא חובה. למשל: חבר מהצבא, שכן, בן משפחה)</small>
           </span>
           <input className="input" value={rel} onChange={(e) => setRel(e.target.value)} />
         </label>
@@ -147,34 +144,48 @@ export function SubmitModal({ onClose }: { onClose: () => void }) {
         </label>
 
         <label className="field">
-          <span>הסיפור, ההודעה או כמה מילים</span>
+          <span>
+            {type === "message" ? "ההודעה" : type === "story" ? "הסיפור" : "כמה מילים"}{" "}
+            {needsText ? <small>(חובה)</small> : <small>(לא חובה)</small>}
+          </span>
           <textarea className="textarea" value={body} onChange={(e) => setBody(e.target.value)} />
         </label>
 
-        {(wantsFile || type === "story" || type === "message") && (
-          <div className="field">
-            <span>
-              {type === "media" ? "קובץ שמע או וידאו" : type === "photo" ? "תמונה" : "צילום מסך או תמונה"}{" "}
-              {!wantsFile && <small>(לא חובה)</small>}
-            </span>
-            <input className="input" type="file" accept={accept} onChange={onPick} style={{ paddingTop: 10 }} />
-            <small>תמונות מוקטנות אוטומטית. קבצי שמע ווידאו עד 50MB.</small>
-            {file && (
-              <div className="upload-preview">
-                {previewUrl && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={previewUrl} alt="תצוגה מקדימה" />
-                )}
-                <span>
-                  {file.name} · {(file.size / 1024).toFixed(0)}KB
-                </span>
-                <button type="button" className="btn btn-sm" onClick={() => setFile(null)} style={{ marginInlineStart: "auto" }}>
-                  הסרה
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+        <div className="field">
+          <span>
+            {type === "media" ? "קבצי שמע או וידאו" : "תמונות"}{" "}
+            {wantsFile ? <small>(חובה, אפשר כמה)</small> : <small>(לא חובה, אפשר כמה)</small>}
+          </span>
+          <input
+            className="input" type="file" accept={accept} multiple onChange={onPick}
+            disabled={files.length >= MAX_FILES} style={{ paddingTop: 10 }}
+          />
+          <small>תמונות מוקטנות אוטומטית. שמע ווידאו עד 50MB. עד {MAX_FILES} קבצים, ואפשר להחליק ביניהם בלוח.</small>
+          {files.length > 0 && (
+            <div className="upload-list">
+              {files.map((f, k) => (
+                <div className="upload-preview" key={f.name + f.size + k}>
+                  {previews[k] && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={previews[k]!} alt="תצוגה מקדימה" />
+                  )}
+                  <span>
+                    {f.name} · {(f.size / 1024).toFixed(0)}KB
+                  </span>
+                  <button type="button" className="btn btn-sm" onClick={() => setFiles((cur) => cur.filter((_, j) => j !== k))} style={{ marginInlineStart: "auto" }}>
+                    הסרה
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <input
+          type="text" name="website" value={website} onChange={(e) => setWebsite(e.target.value)}
+          tabIndex={-1} autoComplete="off" aria-hidden="true"
+          style={{ position: "absolute", insetInlineStart: -9999, width: 1, height: 1, opacity: 0 }}
+        />
 
         {error && (
           <p className="error" role="alert">

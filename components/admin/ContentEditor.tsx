@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { defaultContent, loadContent, resetContent, saveContent, type SiteContent, type StickerTone } from "@/lib/content";
+import { MultiFileUpload, removeFile } from "./FileUpload";
 
 type Row<T> = T & { id: number };
 
@@ -40,10 +41,12 @@ export function ContentEditor() {
   const mk = <T,>(v: T): Row<T> => ({ ...v, id: nextId.current++ }) as Row<T>;
 
   const [ready, setReady] = useState(false);
-  const [text, setText] = useState({ fullName: "", tagline: "", quote: "", portraitUrl: "", familyMessageTitle: "", familyMessage: "" });
+  const [text, setText] = useState({ fullName: "", tagline: "", quote: "", portraitPaths: [] as string[], familyMessageTitle: "", familyMessage: "" });
   const [bio, setBio] = useState<Row<{ text: string }>[]>([]);
   const [stickers, setStickers] = useState<Row<{ text: string; tone: StickerTone }>[]>([]);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const originalPortraits = useRef<string[]>([]);
 
   function hydrate(c: SiteContent) {
     const { bio: b, stickers: s, ...rest } = c;
@@ -53,24 +56,35 @@ export function ContentEditor() {
   }
 
   useEffect(() => {
-    hydrate(loadContent());
-    setReady(true);
+    loadContent().then((c) => {
+      hydrate(c);
+      originalPortraits.current = c.portraitPaths;
+      setReady(true);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function onSave() {
-    saveContent({
+  async function onSave() {
+    setSaveError(null);
+    const err = await saveContent({
       ...text,
       bio: bio.map((b) => b.text.trim()).filter(Boolean),
       stickers: stickers.map((s) => ({ text: s.text.trim(), tone: s.tone })).filter((s) => s.text),
     });
+    if (err) return setSaveError(err);
+    // portraits that are no longer referenced: delete them from storage
+    for (const p of originalPortraits.current) if (!text.portraitPaths.includes(p)) await removeFile("published", p);
+    originalPortraits.current = text.portraitPaths;
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   }
 
-  function onReset() {
+  async function onReset() {
     if (!confirm("להחזיר את כל הטקסטים לברירת המחדל?")) return;
-    resetContent();
+    const err = await resetContent();
+    if (err) return setSaveError(err);
+    for (const p of originalPortraits.current) await removeFile("published", p);
+    originalPortraits.current = [];
     hydrate(defaultContent);
   }
 
@@ -80,7 +94,7 @@ export function ContentEditor() {
   return (
     <div>
       <p className="section-sub">
-        כל מה שמופיע כאן משתנה בעמוד הראשי. בשלב הזה השינויים נשמרים רק בדפדפן הזה, ויעברו לשרת כשנחבר את מסד הנתונים.
+        כל מה שמופיע כאן משתנה בעמוד הראשי אחרי שמירה, אצל כל מי שפותח את האתר.
       </p>
 
       <div className="admin-row">
@@ -93,12 +107,12 @@ export function ContentEditor() {
           <span>משפט מתחת לשם</span>
           <input className="input" value={text.tagline} onChange={set("tagline")} />
         </label>
-        <label className="field" style={{ marginBottom: 0 }}>
+        <div className="field" style={{ marginBottom: 0 }}>
           <span>
-            קישור לתמונה <small>(בהמשך תהיה העלאה ישירה. ריק = מסגרת מאויירת)</small>
+            תמונות פורטרט <small>(אפשר כמה. מי שגולש יכול להחליק ביניהן. התמונה הראשונה מוצגת קודם. בלי תמונות תוצג מסגרת מאוירת)</small>
           </span>
-          <input className="input" dir="ltr" value={text.portraitUrl} onChange={set("portraitUrl")} placeholder="https://…" />
-        </label>
+          <MultiFileUpload bucket="published" folder="site" kinds={["image"]} value={text.portraitPaths} label="הוספת תמונות" onChange={(paths) => setText({ ...text, portraitPaths: paths })} />
+        </div>
       </div>
 
       <div className="admin-row">
@@ -184,8 +198,8 @@ export function ContentEditor() {
         <button type="button" className="btn" onClick={onReset}>
           איפוס לברירת מחדל
         </button>
-        <span role="status" style={{ fontWeight: 700, color: "var(--sage-d)" }}>
-          {saved ? "נשמר ✓" : ""}
+        <span role="status" style={{ fontWeight: 700, color: saveError ? "#a1281c" : "var(--sage-d)" }}>
+          {saveError ? `לא נשמר: ${saveError}` : saved ? "נשמר ✓" : ""}
         </span>
       </div>
     </div>

@@ -1,8 +1,10 @@
 "use client";
 
 import { Doodle, PortraitPlaceholder, Tape } from "@/components/illustrations";
+import { MediaCarousel } from "@/components/MediaCarousel";
 import { site } from "@/content/site";
 import { useSiteContent } from "@/lib/content";
+import { publicUrl } from "@/lib/media";
 
 export function Hero() {
   const c = useSiteContent();
@@ -47,9 +49,12 @@ export function Hero() {
             <div className="portrait">
               <Tape tone="mustard" />
               <div className="portrait-img">
-                {c.portraitUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={c.portraitUrl} alt={`תמונה של ${c.fullName}`} />
+                {c.portraitPaths.length > 0 ? (
+                  <MediaCarousel
+                    slides={c.portraitPaths.map((p) => ({ url: publicUrl(p)!, kind: "image" as const }))}
+                    alt={`תמונה של ${c.fullName}`}
+                    ratio="4 / 5"
+                  />
                 ) : (
                   <PortraitPlaceholder />
                 )}

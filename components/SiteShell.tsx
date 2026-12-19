@@ -7,7 +7,7 @@ import { Family } from "@/components/family/Family";
 import { Hero } from "@/components/Hero";
 import { SubmitModal } from "@/components/submit/SubmitModal";
 import { useSiteContent } from "@/lib/content";
-import { mockFamily, mockMemories, mockTree } from "@/content/mock";
+import { useFamily, usePublicMemories } from "@/lib/data";
 
 const LINKS = [
   { href: "#story", id: "story", label: "הסיפור" },
@@ -17,6 +17,8 @@ const LINKS = [
 
 export function SiteShell() {
   const site = useSiteContent();
+  const { memories, loading } = usePublicMemories();
+  const family = useFamily();
   const [adding, setAdding] = useState(false);
   const [active, setActive] = useState("story");
 
@@ -55,8 +57,8 @@ export function SiteShell() {
 
       <main>
         <Hero />
-        <Board memories={mockMemories} onAdd={() => setAdding(true)} />
-        <Family members={mockFamily} tree={mockTree} />
+        <Board memories={memories} loading={loading} onAdd={() => setAdding(true)} />
+        <Family members={family.members} tree={family.tree} />
       </main>
 
       <footer className="footer">

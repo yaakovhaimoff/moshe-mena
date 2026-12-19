@@ -14,6 +14,9 @@ export async function compressImage(file: File, maxSide = 1600, quality = 0.82):
     canvas.height = h;
     const ctx = canvas.getContext("2d");
     if (!ctx) return file;
+    // transparent PNGs turn black when saved as JPEG (Safari has no WebP encoder): paint white underneath
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, w, h);
     ctx.drawImage(bitmap, 0, 0, w, h);
     bitmap.close?.();
 

@@ -1,26 +1,45 @@
-import { z } from "zod";
+import { checkSubmission } from "./submission-schema";
+import { kindOf } from "./media";
+import { supabaseBrowser } from "./supabase/browser";
 import type { SubmissionInput } from "./types";
 
-export const submissionSchema = z
-  .object({
-    name: z.string().trim().max(80),
-    relationship: z.string().trim().min(1, "ספרו לנו איך הכרתם אותו").max(80),
-    isAnonymous: z.boolean(),
-    type: z.enum(["story", "message", "photo", "media"]),
-    title: z.string().trim().max(100),
-    body: z.string().trim().min(1, "כתבו כמה מילים, אפילו קצרות").max(5000),
-  })
-  .refine((v) => v.isAnonymous || v.name.length > 0, {
-    path: ["name"],
-    message: "הוסיפו שם, או סמנו שיתוף אנונימי",
-  });
+/** Validates the form: the first problem found, or the cleaned values. */
+export function validateSubmission(input: Omit<SubmissionInput, "files"> & { files: File[] }) {
+  const { files, ...rest } = input;
+  const r = checkSubmission(rest, files.map((f) => kindOf(f.type) ?? "image"));
+  return r.success ? { ok: true as const, data: r.data } : { ok: false as const, error: r.error.issues[0]?.message ?? "משהו חסר בטופס" };
+}
+
+async function errorOf(r: Response, fallback: string) {
+  return ((await r.json().catch(() => ({}))) as { error?: string }).error ?? fallback;
+}
 
 /**
- * MOCK. Will be replaced by: POST /api/submit (validate → rate-limit → insert
- * `pending` row) and a signed-URL upload to the private Supabase bucket.
+ * 1) each file: ask the server for a one-time signed URL and upload straight to the private `pending` bucket
+ * 2) save the memory as `pending`. It only appears on the site after the family approves it.
  */
-export async function submitMemory(input: SubmissionInput): Promise<{ ok: true; status: "pending" }> {
-  await new Promise((r) => setTimeout(r, 700));
-  console.info("[mock submit → status: pending]", { ...input, file: input.file?.name });
-  return { ok: true, status: "pending" };
+export async function submitMemory(input: SubmissionInput & { website?: string }): Promise<void> {
+  const mediaPaths: string[] = [];
+  for (const file of input.files) {
+    const r = await fetch("/api/upload-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contentType: file.type, size: file.size }),
+    });
+    if (!r.ok) throw new Error(await errorOf(r, "לא הצלחנו להכין את ההעלאה"));
+    const { path, token } = (await r.json()) as { path: string; token: string };
+    const { error } = await supabaseBrowser().storage.from("pending").uploadToSignedUrl(path, token, file);
+    if (error) throw new Error("העלאת הקובץ נכשלה. נסו שוב.");
+    mediaPaths.push(path);
+  }
+
+  const r = await fetch("/api/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: input.name, relationship: input.relationship, isAnonymous: input.isAnonymous, type: input.type,
+      title: input.title, body: input.body, mediaPaths, website: input.website ?? "",
+    }),
+  });
+  if (!r.ok) throw new Error(await errorOf(r, "לא הצלחנו לשמור. נסו שוב."));
 }

@@ -1,4 +1,5 @@
 import { PhotoScene, Tape } from "@/components/illustrations";
+import { MediaCarousel } from "@/components/MediaCarousel";
 import { TYPE_LABEL, type Memory } from "@/lib/types";
 
 export function rotationFor(id: string, max = 2.4) {
@@ -24,6 +25,7 @@ export function MemoryCard({
   onMore?: () => void;
 }) {
   const a = authorLine(m);
+  const slides = (m.media ?? []).flatMap((x) => (x.url ? [{ url: x.url, kind: x.kind }] : []));
   const hasPhoto = m.type === "photo" || (m.type === "media" && m.mediaKind === "video");
   const cls = m.type === "story" ? "note" : m.type === "message" ? "message" : m.type === "photo" ? "polaroid" : "media";
   const tone = m.type === "message" ? "sage" : m.type === "media" ? "rose" : "mustard";
@@ -34,32 +36,17 @@ export function MemoryCard({
       <Tape tone={tone} />
       {m.pinned && <span className="mem-pin">📌 מוצמד</span>}
 
-      {hasPhoto && (
+      {slides.length > 0 && <MediaCarousel slides={slides} alt={m.title || "מהזיכרון"} onOpen={clamp ? onMore : undefined} fit={clamp ? "cover" : "contain"} />}
+
+      {/* illustrated stand-ins, only when there is no real file */}
+      {slides.length === 0 && hasPhoto && (
         <div className="photo-ph">
           <PhotoScene tint={m.mediaTint} variant={variant} />
-          {m.mediaKind === "video" && (
-            <span
-              aria-hidden
-              style={{
-                position: "absolute",
-                inset: 0,
-                display: "grid",
-                placeItems: "center",
-              }}
-            >
-              <span className="wave" style={{ width: 54, height: 54, padding: 0, justifyContent: "center", borderRadius: "50%", marginBottom: 0 }}>
-                <span style={{ fontSize: 20, marginInlineStart: -3 }}>▶</span>
-              </span>
-            </span>
-          )}
         </div>
       )}
-
-      {m.type === "media" && m.mediaKind === "audio" && (
+      {slides.length === 0 && m.type === "media" && m.mediaKind === "audio" && (
         <div className="wave" role="img" aria-label="הקלטה קולית">
-          <span className="play" aria-hidden>
-            ▶
-          </span>
+          <span className="play" aria-hidden>▶</span>
           {WAVE.map((h, i) => (
             <i key={i} style={{ height: h }} />
           ))}
@@ -69,21 +56,21 @@ export function MemoryCard({
       <span className="mem-type">{TYPE_LABEL[m.type]}</span>
       {m.title && <h3 className="mem-title">{m.title}</h3>}
 
-      {m.type === "message" ? (
+      {m.body && (m.type === "message" ? (
         <div className={`bubble ${clamp ? "clamp" : ""}`}>{m.body}</div>
       ) : (
         <p className={`mem-body ${clamp ? "clamp" : ""}`}>{m.body}</p>
-      )}
+      ))}
 
-      {clamp && onMore && (
+      {clamp && onMore && (m.body || slides.length > 0) && (
         <button className="btn btn-sm" onClick={onMore} style={{ marginBottom: 14 }}>
-          קראו עוד
+          {slides.length > 0 ? "לצפייה מלאה" : "קראו עוד"}
         </button>
       )}
 
       <div className="mem-author">
         <strong>{a.name}</strong>
-        <span>{a.rel}</span>
+        {a.rel && <span>{a.rel}</span>}
       </div>
     </article>
   );

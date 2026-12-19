@@ -8,6 +8,9 @@ export const TYPE_LABEL: Record<MemoryType, string> = {
   media: "וידאו/קול",
 };
 
+export type MediaKind = "image" | "audio" | "video";
+export type MediaItem = { path: string; url?: string; kind: MediaKind };
+
 export type Memory = {
   id: string;
   status: MemoryStatus;
@@ -20,7 +23,10 @@ export type Memory = {
   isAnonymous: boolean;
   /** mock only: tint used for the illustrated photo placeholder */
   mediaTint?: string;
-  mediaKind?: "image" | "audio" | "video";
+  /** mock only: what the illustrated placeholder should look like */
+  mediaKind?: MediaKind;
+  /** real uploaded files, in display order (url is set for published ones) */
+  media?: MediaItem[];
   tags: string[];
   era?: string;
   pinned: boolean;
@@ -38,6 +44,12 @@ export type FamilyMember = {
   tint: string;
   /** set when the member shared a photo caption */
   photoCaption?: string;
+  /** storage path in the public bucket */
+  photoPath?: string;
+  photoUrl?: string;
+  parentId?: string | null;
+  partnerOf?: string | null;
+  sortOrder?: number;
 };
 
 /** Couple-based tree node: renders a couple + their children. */
@@ -53,5 +65,5 @@ export type SubmissionInput = {
   type: MemoryType;
   title: string;
   body: string;
-  file?: File | null;
+  files: File[];
 };

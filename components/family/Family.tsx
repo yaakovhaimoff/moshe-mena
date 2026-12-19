@@ -3,13 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { Modal } from "@/components/Modal";
-import { PhotoScene, Tape } from "@/components/illustrations";
+import { Tape } from "@/components/illustrations";
 import { useSiteContent } from "@/lib/content";
 import type { FamilyMember, TreeNode } from "@/lib/types";
 
 type View = "tree" | "cards";
 
 function Avatar({ m }: { m: FamilyMember }) {
+  if (m.photoUrl)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img className="avatar" src={m.photoUrl} alt="" style={{ objectFit: "cover" }} />;
   return (
     <span className="avatar" style={{ background: m.tint }} aria-hidden>
       {m.name.slice(0, 1)}
@@ -78,16 +81,19 @@ function MemberSheet({ m, onClose }: { m: FamilyMember; onClose: () => void }) {
         </div>
       )}
 
-      {m.photoCaption && (
+      {m.photoUrl && (
         <figure style={{ margin: "16px 0 0" }}>
           <div className="mem polaroid" style={{ transform: "rotate(1.5deg)" }}>
             <Tape tone="sage" />
             <div className="photo-ph" style={{ marginBottom: 8 }}>
-              <PhotoScene tint="#e8b27a" variant={1} />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={m.photoUrl} alt={m.photoCaption || `תמונה של ${m.name}`} loading="lazy" />
             </div>
-            <figcaption className="hand" style={{ fontSize: 20, textAlign: "center" }}>
-              {m.photoCaption}
-            </figcaption>
+            {m.photoCaption && (
+              <figcaption className="hand" style={{ fontSize: 20, textAlign: "center" }}>
+                {m.photoCaption}
+              </figcaption>
+            )}
           </div>
         </figure>
       )}
@@ -95,7 +101,7 @@ function MemberSheet({ m, onClose }: { m: FamilyMember; onClose: () => void }) {
   );
 }
 
-export function Family({ members, tree }: { members: FamilyMember[]; tree: TreeNode }) {
+export function Family({ members, tree }: { members: FamilyMember[]; tree: TreeNode | null }) {
   const site = useSiteContent();
   const [view, setView] = useState<View>("cards"); // mobile-first default
   const [open, setOpen] = useState<FamilyMember | null>(null);
@@ -147,7 +153,9 @@ export function Family({ members, tree }: { members: FamilyMember[]; tree: TreeN
           </div>
         </div>
 
-        {view === "tree" ? (
+        {members.length === 0 ? (
+          <p className="section-sub">בני המשפחה יתווספו כאן בקרוב.</p>
+        ) : view === "tree" && tree ? (
           <div className="tree-scroll" ref={scrollRef} tabIndex={0} aria-label="עץ המשפחה, ניתן לגלול הצידה">
             <div className="tree" ref={treeRef}>
               <ul>

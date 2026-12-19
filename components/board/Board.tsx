@@ -15,14 +15,16 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "media", label: TYPE_LABEL.media },
 ];
 
+const PAGE = 10;
 const SWIPE_DISTANCE = 90;
 const SWIPE_VELOCITY = 500;
 
-export function Board({ memories, onAdd }: { memories: Memory[]; onAdd: () => void }) {
+export function Board({ memories, loading = false, onAdd }: { memories: Memory[]; loading?: boolean; onAdd: () => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [view, setView] = useState<"stack" | "grid">("stack");
   const [index, setIndex] = useState(0);
   const [dir, setDir] = useState<1 | -1>(1);
+  const [shown, setShown] = useState(PAGE); // grid view: how many cards are visible
   const [open, setOpen] = useState<Memory | null>(null);
 
   // published only, pinned first, then newest first
@@ -87,6 +89,7 @@ export function Board({ memories, onAdd }: { memories: Memory[]; onAdd: () => vo
               onClick={() => {
                 setFilter(f.key);
                 setIndex(0);
+                setShown(PAGE);
               }}
             >
               {f.label}
@@ -94,7 +97,9 @@ export function Board({ memories, onAdd }: { memories: Memory[]; onAdd: () => vo
           ))}
         </div>
 
-        {n === 0 ? (
+        {loading ? (
+          <p className="section-sub" style={{ textAlign: "center", margin: "48px auto" }}>טוענים את הזיכרונות…</p>
+        ) : n === 0 ? (
           <div className="shared-note" style={{ margin: "32px auto", textAlign: "center" }}>
             <h3>עוד אין כאן זיכרונות מהסוג הזה</h3>
             <p style={{ margin: "6px 0 14px" }}>רוצים להיות הראשונים?</p>
@@ -149,11 +154,25 @@ export function Board({ memories, onAdd }: { memories: Memory[]; onAdd: () => vo
           </div>
         ) : (
           <div className="masonry" style={{ marginTop: 24 }}>
-            {list.map((m) => (
+            {list.slice(0, shown).map((m) => (
               <div key={m.id} style={{ transform: `rotate(${rotationFor(m.id)}deg)` }}>
                 <MemoryCard memory={m} clamp onMore={() => setOpen(m)} />
               </div>
             ))}
+          </div>
+        )}
+        {!loading && n > 0 && view === "grid" && (
+          <div className="more-row">
+            {shown < n ? (
+              <button className="btn" onClick={() => setShown((x) => x + PAGE)}>
+                הצגת {Math.min(PAGE, n - shown)} נוספים
+                <small style={{ marginInlineStart: 8, color: "var(--ink-soft)" }}>
+                  ({shown} מתוך {n})
+                </small>
+              </button>
+            ) : (
+              n > PAGE && <p className="swipe-hint" style={{ margin: 0 }}>זה הכל. הצגנו את כל {n} הזיכרונות.</p>
+            )}
           </div>
         )}
 
